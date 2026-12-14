@@ -1,0 +1,15 @@
+# build output
+bin/
+obj/
+
+# machine-specific
+GameDir.props
+*.user
+.vs/
+.vscode/
+
+# created by the mod when it runs
+settings.json
+
+# release zip made by package.ps1
+dist/

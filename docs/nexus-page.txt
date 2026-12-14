@@ -1,0 +1,123 @@
+FARMING INVENTORY COUNTERS - NEXUS MODS UPLOAD NOTES
+====================================================
+
+
+-------------------------------------------------------------------------------
+1. MOD PAGE DETAILS
+-------------------------------------------------------------------------------
+
+Mod name:
+Farming Inventory Counters
+
+Suggested category:
+Miscellaneous
+
+Tags:
+User Interface
+Quality of Life
+
+Summary:
+Displays ingredient, product, and compost quantities directly on Farming selection buttons, with customizable positions, visibility, and colors.
+
+Requirements:
+Melvor Mod Loader 0.3.0 or newer (tested with 0.3.1).
+
+Game version tested:
+Melvor Idle 2 v0.11.8-alpha
+
+Version:
+1.0.0
+
+Main file:
+dist/FarmingInventoryCounters-1.0.0.zip
+
+Source code:
+https://github.com/KindrakDev/FarmingInventoryCounters
+
+
+-------------------------------------------------------------------------------
+2. DESCRIPTION TO COPY
+-------------------------------------------------------------------------------
+
+This section uses Nexus-compatible BBCode rather than Markdown.
+
+-------------------- START DESCRIPTION --------------------
+
+[center][size=6][b]Farming Inventory Counters[/b][/size][/center]
+[line]
+
+[b][size=4]Description[/size][/b]
+
+[b]Farming Inventory Counters[/b] displays how many of each item you own directly on Farming selection buttons, so you can check your inventory while choosing what to plant.
+
+[b][size=4]Features[/size][/b]
+
+[list]
+[*][b]Ingredients:[/b] Displays how many of each ingredient you own compared to how many the recipe requires (e.g. [b]12 / 20[/b]).
+[*][b]Products:[/b] Displays how many of each recipe's resulting items you already own.
+[*][b]Compost:[/b] Displays how many of each compost type you own in the compost selection list.
+[*][b]Customization:[/b]
+[list][*]Toggle each display independently and choose which corner of its button the amounts appear in.
+[*]Show or hide required ingredient amounts and customize the colors used to distinguish sufficient and insufficient amounts.
+[*]Numbers follow the game's formatting and automatically shrink to fit when needed.
+[*]Access all settings through a dedicated options window ([b]F6[/b] by default), available from the Mods menu and designed to match the game's Settings interface.
+[/list]
+[/list]
+[b][size=4]Requirements[/size][/b]
+
+[list]
+[*][url=https://www.nexusmods.com/melvoridle2/mods/2]Melvor Mod Loader[/url] 0.3.0 or newer (tested with 0.3.1).
+[*]Tested with [b]Melvor Idle 2 v0.11.8-alpha[/b].
+[/list]
+
+[b][size=4]Installation[/size][/b]
+
+[list=1]
+[*]Install Melvor Mod Loader first.
+[*]Open the game folder (Steam > right-click Melvor Idle 2 > Manage > Browse local files).
+[*]Extract this zip into the game folder. The resulting path should be [b]mods\FarmingInventoryCounters\FarmingInventoryCounters.dll[/b].
+[*]Start the game.
+[/list]
+
+To uninstall, delete the [b]mods\FarmingInventoryCounters[/b] folder.
+
+The mod does not modify your save data. Its settings are stored in [b]settings.json[/b] inside its own folder.
+
+[b][size=4]Compatibility & Help[/size][/b]
+
+Melvor Idle 2 is still in alpha, so game updates may cause compatibility issues until the mod is updated.
+
+If something stops working, check [b]MelvorModLoader.log[/b] in the game folder for entries starting with [b][FarmingInventoryCounters][/b].
+Include this log when reporting a problem on the Posts tab or GitHub.
+
+If you want to restore the default settings, delete [b]mods\FarmingInventoryCounters\settings.json[/b].
+
+[b][size=4]AI Disclosure[/size][/b]
+
+The mod's code and documentation were written with an AI assistant.
+
+[url=https://github.com/KindrakDev/FarmingInventoryCounters]Source code on GitHub[/url]
+
+--------------------- END DESCRIPTION ---------------------
+
+
+-------------------------------------------------------------------------------
+3. CHANGELOG TAB
+-------------------------------------------------------------------------------
+
+Add this as the 1.0.0 changelog in the Nexus Mods Changelogs section:
+
+Version: 1.0.0
+Name: First release
+
+- Displays the amount of each ingredient you own and the amount required by each recipe.
+- Displays the amount of each recipe product you currently own.
+- Displays the amount of each compost type you currently own.
+- Each counter type (Ingredients, Products, and Compost) can be enabled or disabled independently.
+- Each counter type has its own position setting, allowing amounts to be displayed in any corner of their respective buttons.
+- Ingredient required amounts can be shown or hidden.
+- Ingredient amounts can be color-coded based on availability, with customizable colors for sufficient and insufficient amounts.
+- Automatically formats numbers using the game's formatting and shrinks text to fit when necessary.
+- Adds a dedicated options window, accessible through the Mods menu or with F6 by default.
+- Includes separate settings tabs for Ingredients, Products, and Compost.
+- Uses an interface designed to match the game's Settings window.
