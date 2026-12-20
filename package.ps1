@@ -18,7 +18,8 @@
 
 .NOTES
     If PowerShell refuses to run this file ("not digitally signed"), run package.cmd instead, or run
-    Unblock-File .\package.ps1 once.
+    Unblock-File .\package.ps1 once. package.cmd passes its arguments on (package.cmd -Publish), and publish.cmd
+    is the same with -Publish already added, for running it with a double-click.
 
 .EXAMPLE
     ./package.ps1

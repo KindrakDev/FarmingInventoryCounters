@@ -17,8 +17,17 @@ namespace FarmingInventoryCounters;
 /// "owned / required" for every ingredient and the owned amount of the product, each anchored to a corner
 /// of the button of your choice. The options window is in the loader's "Mods" menu (default key F6).
 ///
-/// The counters are drawn the way the bank draws an item's quantity: the game's own ItemStackButton font,
-/// a black outline, then the text on top, with numbers shortened by the game's own NumberFormatter.
+/// The counters are drawn in one of two styles (option "Text Style"). The mod style draws them the
+/// way the bank draws an item's quantity: the game's own ItemStackButton font, a black outline,
+/// then the text on top. The game style copies the look of the game's own quantity label on the
+/// buttons (font, size and padding, read from the running game, and its colors). Large numbers are
+/// shortened by the game's own NumberFormatter, or capped at "99+", "999+" or "9999+" (option
+/// "Large Number Format").
+///
+/// Since game version 0.11.9 the buttons have a quantity label of their own that shows the first
+/// ingredient. The mod draws every ingredient itself, so while it does, the game's label is made
+/// see-through (see <see cref="SetGameLabelHidden"/>) and given back when the mod no longer draws
+/// that ingredient.
 ///
 /// How it fits the game's UI: FarmingSelectRecipeButton is a Godot Container (PanelButtonContainer). It
 /// stretches every child to its inner area and uses the children's minimum size for its own, so we add
@@ -45,6 +54,7 @@ public sealed class FarmingInventoryCounters : IMod
     /// <summary>The bank draws its outline at this size at the theme's font size; it scales with the text.</summary>
     private const int BankOutlineSize = 16;
 
+
     /// <summary>When a button is too small, text shrinks down to this size.</summary>
     private const int MinFontSize = 8;
 
@@ -68,12 +78,17 @@ public sealed class FarmingInventoryCounters : IMod
 
     private const string OverlayName = "FIC_Overlay";
 
+    /// <summary>Metadata on the game's label holding its own SelfModulate while the mod keeps the label see-through.</summary>
+    private const string HiddenLabelMeta = "FIC_GameLabelSelfModulate";
+
     private sealed class LineSpec
     {
         public bool IsProduct;
+        public bool IsCompost;
+        public bool Colored;   // ingredient line colored by "enough / missing"
         public long Owned;
         public long Required;
-        public Color Color;
+        public long ColoredRequired;   // the amount an ingredient line is compared with (Required is -1 when not shown)
         public Corner Corner;
         public string Text = "";
         public float Width;
@@ -86,13 +101,68 @@ public sealed class FarmingInventoryCounters : IMod
         public Color Color;
     }
 
+    /// <summary>How the text is drawn: font, size, outline, shadow and padding (the mod's look, or one copied from the game's label).</summary>
+    private sealed class TextStyle
+    {
+        public bool IsGame;   // copied from the game's label
+        public Font? Font;
+        public int FontSize = 16;
+        public Color FontColor = Colors.White;
+        public int OutlineSize;
+        public Color OutlineColor = Colors.Black;
+        public Color ShadowColor = new(0f, 0f, 0f, 0f);
+        public Vector2 ShadowOffset;
+        public int ShadowOutlineSize;
+
+        // Distance from the edge of the button to the text (the line box), read from where the game puts its label.
+        // Without it (the mod style) the fixed EdgeGapX / EdgeGapY are used.
+        public bool HasPadding;
+        public float PadX;
+        public float PadY;
+    }
+
+    /// <summary>How numbers are written, from the settings: an optional cap, and where the K / M / B indicators start.</summary>
+    private readonly struct NumberRules
+    {
+        public readonly long Cap;             // 0 = no cap; otherwise "<cap>+" above it
+        public readonly long AbbreviateFrom;  // smaller amounts are written in full
+        public readonly int Decimals;         // of a shortened amount, at most
+        public readonly int Variant;          // identifies these rules in the cache
+
+        public NumberRules(Settings settings)
+        {
+            Cap = settings.LargeNumbers switch
+            {
+                LargeNumberFormat.Max99 => 99,
+                LargeNumberFormat.Max999 => 999,
+                LargeNumberFormat.Max9999 => 9999,
+                _ => 0,
+            };
+            AbbreviateFrom = settings.AbbreviateFrom switch
+            {
+                AbbreviationStart.TenThousand => 10_000,
+                AbbreviationStart.HundredThousand => 100_000,
+                AbbreviationStart.Million => 1_000_000,
+                _ => 1_000,
+            };
+            Decimals = Math.Clamp(settings.AbbreviationDecimals, 0, 2);
+            Variant = ((int)settings.LargeNumbers * 4 + (int)settings.AbbreviateFrom) * 10 + Decimals;
+        }
+    }
+
     private sealed class ButtonOverlay
     {
         public Control Root = null!;
-        public Font? Font;
-        public int BaseFontSize = 16;
-        public int FontSize = 16;
-        public int Outline = BankOutlineSize;
+        public TextStyle ModStyle = new();
+        public TextStyle? GameStyle;            // read from the game's quantity label (null when the game has none)
+        public TextStyle? Style;                // the style of the current drawing
+        public Label? GameLabel;                // the game's own quantity label on this button
+        public int LabelLookups;
+        public bool GameLabelHidden;
+        public int FontSize = 16;               // the size in use (the style's, or smaller to fit the button)
+        public int Outline;
+        public int ShadowOutline;
+        public Vector2 ShadowOffset;
         public int LastHash;
         public int SizeRetries;
         public readonly List<DrawCommand> Commands = new();
@@ -111,6 +181,10 @@ public sealed class FarmingInventoryCounters : IMod
     private readonly int[] _groupCount = new int[4];
     private readonly int[] _groupIndex = new int[4];
     private readonly float[] _groupWidth = new float[4];
+    private float _edgeX = EdgeGapX;
+    private float _edgeFar = EdgeGapX;   // the side opposite to the anchored one: only limits the width
+    private float _edgeTop = EdgeGapY;
+    private float _edgeBottom = EdgeGapY;
 
     private ModContext _ctx = null!;
     private Settings _settings = new();
@@ -513,16 +587,7 @@ public sealed class FarmingInventoryCounters : IMod
         try
         {
             var overlay = GetOrCreateOverlay(button, id);
-
-            // The container assigns the overlay its place at the end of this frame: look again on the next
-            // frame instead of waiting for the next regular refresh (a few tries at most).
-            if (overlay.Root.Size.X < 10f || overlay.Root.Size.Y < 10f || overlay.Font is null)
-            {
-                if (overlay.SizeRetries++ < 5)
-                    RequestRefreshNow();
-                return;
-            }
-            overlay.SizeRetries = 0;
+            FindGameLabel(button, overlay);
 
             // What goes on this button depends on its kind (recipe or compost).
             bool known = button switch
@@ -532,18 +597,37 @@ public sealed class FarmingInventoryCounters : IMod
                 _ => false,
             };
 
+            // The game's own label steps aside while the mod draws that ingredient (or compost) itself. This is
+            // done before the size check below, so the game's label never shows next to ours.
+            SetGameLabelHidden(overlay, known && ReplacesGameLabel(button));
+
             if (!known)
             {
                 HideOverlay(id);
                 return;
             }
 
-            int hash = ComputeHash(button.Size, overlay.Root.Position);
+            // The container assigns the overlay its place at the end of this frame: look again on the next
+            // frame instead of waiting for the next regular refresh (a few tries at most).
+            if (overlay.Root.Size.X < 10f || overlay.Root.Size.Y < 10f || overlay.ModStyle.Font is null)
+            {
+                if (overlay.SizeRetries++ < 5)
+                    RequestRefreshNow();
+                return;
+            }
+            overlay.SizeRetries = 0;
+
+            if (overlay.GameLabel is not null && overlay.GameStyle is { HasPadding: false } gameStyle)
+                ReadLabelPadding(button, overlay.GameLabel, gameStyle);
+
+            var style = ChooseStyle(overlay);
+
+            int hash = ComputeHash(button.Size, overlay.Root.Position, style);
             if (hash == overlay.LastHash)
                 return;   // nothing changed since the last refresh
 
             overlay.LastHash = hash;
-            Layout(overlay, button.Size);
+            Layout(overlay, style, button.Size);
             overlay.Root.QueueRedraw();
         }
         catch (Exception ex)
@@ -551,8 +635,24 @@ public sealed class FarmingInventoryCounters : IMod
             // Never let a strange button interrupt the game: give up on this button only.
             _blocked.Add(id);
             HideOverlay(id);
+            if (_overlays.TryGetValue(id, out var failed))
+                SetGameLabelHidden(failed, false);
             LogOnce("button:" + ex.GetType().Name, $"button failed, disabled for it: {ex}");
         }
+    }
+
+    /// <summary>The style to draw with: the game's label look when chosen and available, otherwise the mod's own.</summary>
+    private TextStyle ChooseStyle(ButtonOverlay overlay)
+    {
+        if (_settings.Style == CounterStyle.Game)
+        {
+            if (overlay.GameStyle is not null)
+                return overlay.GameStyle;
+
+            LogOnce("game-style-missing",
+                "the game's own label style could not be read, so the mod style is used instead (the game may have changed).");
+        }
+        return overlay.ModStyle;
     }
 
     /// <summary>Recipe button: ingredient lines plus the product line. Returns false if there is nothing to show.</summary>
@@ -587,7 +687,8 @@ public sealed class FarmingInventoryCounters : IMod
                     IsProduct = false,
                     Owned = owned,
                     Required = s.ShowRequiredAmount ? required : -1,
-                    Color = s.ColorByAvailability ? (owned >= required ? _enoughColor : _missingColor) : Colors.White,
+                    ColoredRequired = required,
+                    Colored = s.ColorByAvailability,
                     Corner = s.IngredientsCorner,
                 });
             }
@@ -600,7 +701,6 @@ public sealed class FarmingInventoryCounters : IMod
                 IsProduct = true,
                 Owned = GetOwned(inventory, product.Item),
                 Required = -1,
-                Color = Colors.White,
                 Corner = s.ProductCorner,
             });
         }
@@ -608,7 +708,7 @@ public sealed class FarmingInventoryCounters : IMod
         return true;
     }
 
-    /// <summary>Compost button: how many of that compost you own, shown like a product (bank style) in its own corner.</summary>
+    /// <summary>Compost button: how many of that compost you own, in its own corner (colored like the game does in the game style).</summary>
     private bool BuildCompostSpecs(FarmingSelectCompostButton button, object inventory)
     {
         var item = button.Item;
@@ -622,9 +722,9 @@ public sealed class FarmingInventoryCounters : IMod
             _specs.Add(new LineSpec
             {
                 IsProduct = true,
+                IsCompost = true,
                 Owned = GetOwned(inventory, item),
                 Required = -1,
-                Color = Colors.White,
                 Corner = _settings.CompostCorner,
             });
         }
@@ -632,10 +732,46 @@ public sealed class FarmingInventoryCounters : IMod
         return true;
     }
 
-    private int ComputeHash(Vector2 size, Vector2 rootPosition)
+    /// <summary>
+    /// The color of a line, or null for the plain text color of the style. The mod style colors ingredient lines with
+    /// the colors from the options. The game style does what the game's own label does: its green and orange-red, for
+    /// the ingredient lines and for the compost amount (enough when you own at least one).
+    /// </summary>
+    private Color? ColorFor(LineSpec spec, TextStyle style)
+    {
+        if (style.IsGame)
+        {
+            if (spec.IsCompost)
+                return spec.Owned >= 1 ? Colors.Green : Colors.OrangeRed;
+            if (!spec.IsProduct && spec.Colored)
+                return spec.Owned >= spec.ColoredRequired ? Colors.Green : Colors.OrangeRed;
+            return null;
+        }
+
+        if (!spec.IsProduct && spec.Colored)
+            return spec.Owned >= spec.ColoredRequired ? _enoughColor : _missingColor;
+        return null;
+    }
+
+    /// <summary>
+    /// True when the mod now draws what the game's own label shows on this button: the (first) ingredient of a
+    /// recipe, or the amount of a compost.
+    /// </summary>
+    private bool ReplacesGameLabel(Control button)
+    {
+        return button is FarmingSelectRecipeButton
+            ? _specs.Exists(spec => !spec.IsProduct)
+            : _specs.Count > 0;
+    }
+
+    private int ComputeHash(Vector2 size, Vector2 rootPosition, TextStyle style)
     {
         var hash = new HashCode();
         hash.Add(_settingsVersion);
+        hash.Add(style);   // another style (or a style found later) lays the text out again
+        hash.Add(style.HasPadding);
+        hash.Add(style.PadX);
+        hash.Add(style.PadY);
         hash.Add(size.X);
         hash.Add(size.Y);
         hash.Add(rootPosition.X);
@@ -646,43 +782,179 @@ public sealed class FarmingInventoryCounters : IMod
             hash.Add(spec.Owned);
             hash.Add(spec.Required);
             hash.Add((int)spec.Corner);
-            hash.Add(spec.Color.R);
-            hash.Add(spec.Color.G);
-            hash.Add(spec.Color.B);
+            hash.Add(spec.IsCompost);
+            hash.Add(spec.Colored);
+            hash.Add(spec.ColoredRequired);
         }
         return hash.ToHashCode();
+    }
+
+    // ───────────────────────────── The game's own label ─────────────────────────────
+
+    /// <summary>
+    /// Finds the game's quantity label on the button (a private property of the game's button) and reads its style once.
+    /// A few tries at most: a game without that label (older than 0.11.9) never has one.
+    /// </summary>
+    private void FindGameLabel(Control button, ButtonOverlay overlay)
+    {
+        if (overlay.GameLabel is not null || overlay.LabelLookups >= 3)
+            return;
+
+        overlay.LabelLookups++;
+
+        var label = Util.GetPropertyValue(button, "QuantityLabel") as Label;
+        if (label is null || !GodotObject.IsInstanceValid(label))
+        {
+            if (overlay.LabelLookups == 3)
+                LogOnce("no-game-label:" + button.GetType().Name,
+                    $"{button.GetType().Name} has no quantity label (an older game?), so the game style is not available there.");
+            return;
+        }
+
+        overlay.GameLabel = label;
+        overlay.GameLabelHidden = label.HasMeta(HiddenLabelMeta);   // an earlier overlay of this button may have hidden it
+        overlay.GameStyle = ReadLabelStyle(label);
+    }
+
+    /// <summary>
+    /// Copies how a Label draws its text: from its LabelSettings when it has them, otherwise from the theme values
+    /// the label would use (which include the label's own overrides). The game colors the label with its Modulate,
+    /// not with the font color, so the font color read here is only the plain text color.
+    /// </summary>
+    private static TextStyle? ReadLabelStyle(Label label)
+    {
+        var style = new TextStyle { IsGame = true };
+        var settings = label.LabelSettings;
+
+        if (settings is not null)
+        {
+            style.Font = settings.Font ?? label.GetThemeFont("font");
+            style.FontSize = settings.FontSize;
+            style.FontColor = settings.FontColor;
+            style.OutlineSize = settings.OutlineSize;
+            style.OutlineColor = settings.OutlineColor;
+            style.ShadowColor = settings.ShadowColor;
+            style.ShadowOffset = settings.ShadowOffset;
+            style.ShadowOutlineSize = settings.ShadowSize;
+        }
+        else
+        {
+            style.Font = label.GetThemeFont("font");
+            style.FontSize = label.GetThemeFontSize("font_size");
+            style.FontColor = label.GetThemeColor("font_color");
+            style.OutlineSize = label.GetThemeConstant("outline_size");
+            style.OutlineColor = label.GetThemeColor("font_outline_color");
+            style.ShadowColor = label.GetThemeColor("font_shadow_color");
+            style.ShadowOffset = new Vector2(label.GetThemeConstant("shadow_offset_x"), label.GetThemeConstant("shadow_offset_y"));
+            style.ShadowOutlineSize = label.GetThemeConstant("shadow_outline_size");
+        }
+
+        if (style.Font is null)
+            return null;
+        if (style.FontSize <= 0)
+            style.FontSize = 16;
+        return style;
+    }
+
+    /// <summary>
+    /// Works out how far the game keeps its text from the edges of the button, from where its label sits: the
+    /// text box is the label's line (aligned inside the label), and the nearer side of the button on each axis
+    /// gives the padding. The mod uses that padding for every corner. Waits until the label has its layout.
+    /// </summary>
+    private static void ReadLabelPadding(Control button, Label label, TextStyle style)
+    {
+        var font = style.Font;
+        Vector2 box = button.Size;
+        Vector2 pos = label.GlobalPosition - button.GlobalPosition;   // not Position: that is relative to the label's parent
+        Vector2 labelSize = label.Size;
+        if (font is null || box.X < 1f || box.Y < 1f || labelSize.X < 1f || labelSize.Y < 1f)
+            return;
+
+        // Horizontally the text is flush with the side it is aligned to (center: the nearer side).
+        bool rightSide = label.HorizontalAlignment == HorizontalAlignment.Right
+            || (label.HorizontalAlignment != HorizontalAlignment.Left && pos.X + labelSize.X / 2f > box.X / 2f);
+        style.PadX = Mathf.Max(0f, rightSide ? box.X - (pos.X + labelSize.X) : pos.X);
+
+        // Vertically the text is one line, placed at the top, middle or bottom of the label.
+        float lineHeight = Mathf.Min(font.GetHeight(style.FontSize), labelSize.Y);
+        float textTop = label.VerticalAlignment switch
+        {
+            VerticalAlignment.Bottom => pos.Y + labelSize.Y - lineHeight,
+            VerticalAlignment.Center => pos.Y + (labelSize.Y - lineHeight) / 2f,
+            _ => pos.Y,
+        };
+        float textBottom = textTop + lineHeight;
+        bool lowerHalf = (textTop + textBottom) / 2f > box.Y / 2f;
+        style.PadY = Mathf.Max(0f, lowerHalf ? box.Y - textBottom : textTop);
+
+        style.HasPadding = true;
+    }
+
+    /// <summary>
+    /// Hides the game's label, or shows it again. It is made see-through (SelfModulate) and not hidden with Visible:
+    /// the game sets Visible and Modulate again every time an amount changes, but never touches SelfModulate. The
+    /// label's own SelfModulate is kept in its metadata, so it can always be restored exactly.
+    /// </summary>
+    private static void SetGameLabelHidden(ButtonOverlay overlay, bool hide)
+    {
+        var label = overlay.GameLabel;
+        if (label is null || !GodotObject.IsInstanceValid(label) || hide == overlay.GameLabelHidden)
+            return;
+
+        if (hide)
+        {
+            var current = label.SelfModulate;
+            if (!label.HasMeta(HiddenLabelMeta))
+                label.SetMeta(HiddenLabelMeta, current);
+            label.SelfModulate = new Color(current.R, current.G, current.B, 0f);
+        }
+        else if (label.HasMeta(HiddenLabelMeta))
+        {
+            label.SelfModulate = label.GetMeta(HiddenLabelMeta).AsColor();
+            label.RemoveMeta(HiddenLabelMeta);
+        }
+
+        overlay.GameLabelHidden = hide;
     }
 
     // ───────────────────────────── Layout ─────────────────────────────
 
     /// <summary>Places every line in its corner of the BUTTON (not of the inner area) and builds the draw list.</summary>
-    private void Layout(ButtonOverlay overlay, Vector2 size)
+    private void Layout(ButtonOverlay overlay, TextStyle style, Vector2 size)
     {
+        overlay.Style = style;
         overlay.Commands.Clear();
         if (_specs.Count == 0)
             return;
 
-        var font = overlay.Font!;
+        var font = style.Font!;
         CountGroups();
+        var rules = new NumberRules(_settings);
 
-        // Largest font size (from the bank's own size downwards) where every corner group fits the
+        // Largest font size (from the style's own size downwards) where every corner group fits the
         // button and no two groups overlap.
-        int fs = overlay.BaseFontSize;
-        for (; fs > MinFontSize; fs--)
+        int minSize = Math.Min(MinFontSize, style.FontSize);
+        int fs = style.FontSize;
+        for (; fs > minSize; fs--)
         {
-            if (Fits(font, fs, size))
+            if (Fits(style, font, fs, size, rules))
                 break;
         }
-        if (fs <= MinFontSize)
+        if (fs <= minSize)
         {
-            fs = MinFontSize;
-            Fits(font, fs, size);   // fills in the texts for the minimum size
+            fs = minSize;
+            Fits(style, font, fs, size, rules);   // fills in the texts for the minimum size
         }
 
+        // The outline and the shadow shrink with the text.
+        double ratio = (double)fs / style.FontSize;
         overlay.FontSize = fs;
-        overlay.Outline = Math.Clamp((int)Math.Round(BankOutlineSize * (double)fs / overlay.BaseFontSize), 1, BankOutlineSize);
+        overlay.Outline = ScaleSize(style.OutlineSize, ratio);
+        overlay.ShadowOutline = ScaleSize(style.ShadowOutlineSize, ratio);
+        overlay.ShadowOffset = style.ShadowOffset * (float)ratio;
 
         float digitH = Mathf.Round(fs * DigitHeightRatio);
+        SetEdges(style, font, fs, digitH);
 
         // The overlay sits inside the button's padding; drawing is relative to the overlay.
         Vector2 origin = -overlay.Root.Position;
@@ -698,25 +970,33 @@ public sealed class FarmingInventoryCounters : IMod
             // font size) their spacing is squeezed.
             float step = digitH + LineGap;
             float groupH = digitH + (n - 1) * step;
-            if (groupH > size.Y - 2f * EdgeGapY && n > 1)
-                step = Mathf.Max(1f, (size.Y - 2f * EdgeGapY - digitH) / (n - 1));
+            if (groupH > size.Y - _edgeTop - _edgeBottom && n > 1)
+                step = Mathf.Max(1f, (size.Y - _edgeTop - _edgeBottom - digitH) / (n - 1));
 
             bool top = c < 2;
             bool left = c % 2 == 0;
 
             // Text is positioned by its baseline, like the bank does.
             float baseline = top
-                ? EdgeGapY + digitH + k * step
-                : size.Y - EdgeGapY - (n - 1 - k) * step;
-            float x = left ? EdgeGapX : Mathf.Max(0f, size.X - EdgeGapX - spec.Width);
+                ? _edgeTop + digitH + k * step
+                : size.Y - _edgeBottom - (n - 1 - k) * step;
+            float x = left ? _edgeX : Mathf.Max(0f, size.X - _edgeX - spec.Width);
 
             overlay.Commands.Add(new DrawCommand
             {
                 Text = spec.Text,
                 Position = new Vector2(Mathf.Round(origin.X + x), Mathf.Round(origin.Y + baseline)),
-                Color = spec.Color,
+                Color = ColorFor(spec, style) ?? style.FontColor,
             });
         }
+    }
+
+    /// <summary>An outline or shadow size at a smaller font size: 0 stays 0, anything else stays at least 1.</summary>
+    private static int ScaleSize(int size, double ratio)
+    {
+        if (size <= 0)
+            return 0;
+        return Math.Clamp((int)Math.Round(size * ratio), 1, size);
     }
 
     private void CountGroups()
@@ -726,19 +1006,44 @@ public sealed class FarmingInventoryCounters : IMod
             _groupCount[(int)spec.Corner]++;
     }
 
-    private bool Fits(Font font, int fontSize, Vector2 size)
+    /// <summary>
+    /// Sets the distances from the edges of the button to the text for this font size: the fixed gaps of the mod
+    /// style, or, for the game style, its padding plus what the line box adds above and below the digits.
+    /// </summary>
+    private void SetEdges(TextStyle style, Font font, int fontSize, float digitH)
     {
-        float availW = size.X - 2f * EdgeGapX;
-        float availH = size.Y - 2f * EdgeGapY;
+        if (!style.HasPadding)
+        {
+            _edgeX = EdgeGapX;
+            _edgeFar = EdgeGapX;
+            _edgeTop = EdgeGapY;
+            _edgeBottom = EdgeGapY;
+            return;
+        }
+
+        // The game's label does not shrink: it keeps its padding on the side it is anchored to and may reach
+        // almost to the other edge.
+        _edgeX = style.PadX;
+        _edgeFar = Mathf.Min(style.PadX, EdgeGapX);
+        _edgeTop = Mathf.Max(0f, style.PadY + font.GetAscent(fontSize) - digitH);
+        _edgeBottom = style.PadY + font.GetDescent(fontSize);
+    }
+
+    private bool Fits(TextStyle style, Font font, int fontSize, Vector2 size, NumberRules rules)
+    {
         float digitH = Mathf.Round(fontSize * DigitHeightRatio);
+        SetEdges(style, font, fontSize, digitH);
+
+        float availW = size.X - _edgeX - _edgeFar;
+        float availH = size.Y - _edgeTop - _edgeBottom;
         float step = digitH + LineGap;
 
         bool allFit = true;
         Array.Clear(_groupWidth);
         foreach (var spec in _specs)
         {
-            // Like the bank: drop decimals (1.23K -> 1.2K -> 1K) until the text fits the width.
-            FormatToFit(font, fontSize, availW, spec);
+            // Drop decimals of shortened amounts (1.23K -> 1.2K -> 1K) until the text fits the width, like the bank does.
+            FormatToFit(font, fontSize, availW, spec, rules);
             if (spec.Width > availW)
                 allFit = false;
 
@@ -785,38 +1090,59 @@ public sealed class FarmingInventoryCounters : IMod
     {
         w = _groupWidth[corner];
         h = digitH + (_groupCount[corner] - 1) * step;
-        x = corner % 2 == 0 ? EdgeGapX : size.X - EdgeGapX - w;
-        y = corner < 2 ? EdgeGapY : size.Y - EdgeGapY - h;
+        x = corner % 2 == 0 ? _edgeX : size.X - _edgeX - w;
+        y = corner < 2 ? _edgeTop : size.Y - _edgeBottom - h;
     }
 
-    private static void FormatToFit(Font font, int fontSize, float maxWidth, LineSpec spec)
+    private static void FormatToFit(Font font, int fontSize, float maxWidth, LineSpec spec, NumberRules rules)
     {
-        for (int precision = 2; precision >= 0; precision--)
+        // Only shortened amounts have decimals to drop: a capped or fully written amount is always the same text.
+        for (int decimals = rules.Cap > 0 ? 0 : rules.Decimals; decimals >= 0; decimals--)
         {
-            spec.Text = MakeText(spec, precision);
+            spec.Text = MakeText(spec, decimals, rules);
             spec.Width = font.GetStringSize(spec.Text, HorizontalAlignment.Left, -1f, fontSize).X;
             if (spec.Width <= maxWidth)
                 return;
         }
     }
 
-    private static string MakeText(LineSpec spec, int precision)
+    private static string MakeText(LineSpec spec, int decimals, NumberRules rules)
     {
-        string owned = FormatNumber(spec.Owned, precision);
-        return spec.Required >= 0 ? owned + " / " + FormatNumber(spec.Required, precision) : owned;
+        string owned = FormatNumber(spec.Owned, decimals, rules);
+        return spec.Required >= 0 ? owned + " / " + FormatNumber(spec.Required, decimals, rules) : owned;
     }
 
-    /// <summary>The game's own number format (1.23K, 4.5M, ...), as used by the bank's item quantities.</summary>
-    private static string FormatNumber(long value, int precision)
+    /// <summary>
+    /// With a cap, the game's recipe label format: the amount up to the cap and "999+" (or "99+", "9999+") above it.
+    /// Otherwise the amount in full below the abbreviation start, and from there on the game's own number format
+    /// (1.23K, 4.5M, ...), as used by the bank's item quantities, with at most the given decimals.
+    /// </summary>
+    private static string FormatNumber(long value, int decimals, NumberRules rules)
     {
-        var key = (value, precision);
+        var key = (value, rules.Variant * 10 + decimals);
         if (FormatCache.TryGetValue(key, out var cached))
             return cached;
 
         if (FormatCache.Count > 4000)
             FormatCache.Clear();
 
-        string text = GamesByMalcs.Melvor2.Core.NumberFormatter.Format(value, precision);
+        string text;
+        if (rules.Cap > 0)
+        {
+            var culture = GamesByMalcs.Melvor2.Localization.Locale.Current;
+            text = value > rules.Cap
+                ? string.Format(culture, "{0:N0}+", rules.Cap)
+                : value.ToString("N0", culture);
+        }
+        else if (value < rules.AbbreviateFrom)
+        {
+            text = value.ToString("N0", GamesByMalcs.Melvor2.Localization.Locale.Current);
+        }
+        else
+        {
+            text = GamesByMalcs.Melvor2.Core.NumberFormatter.Format(value, decimals);
+        }
+
         FormatCache[key] = text;
         return text;
     }
@@ -842,15 +1168,20 @@ public sealed class FarmingInventoryCounters : IMod
         var overlay = new ButtonOverlay { Root = root };
 
         // The bank's quantity text uses the "ItemStackButton" theme font and size (falling back to "Button").
-        overlay.Font = root.HasThemeFont("font", "ItemStackButton")
-            ? root.GetThemeFont("font", "ItemStackButton")
-            : root.GetThemeFont("font", "Button");
-
         int size = root.HasThemeFontSize("font_size", "ItemStackButton")
             ? root.GetThemeFontSize("font_size", "ItemStackButton")
             : root.GetThemeFontSize("font_size", "Button");
-        overlay.BaseFontSize = size > 0 ? size : 16;
-        overlay.FontSize = overlay.BaseFontSize;
+
+        overlay.ModStyle = new TextStyle
+        {
+            Font = root.HasThemeFont("font", "ItemStackButton")
+                ? root.GetThemeFont("font", "ItemStackButton")
+                : root.GetThemeFont("font", "Button"),
+            FontSize = size > 0 ? size : 16,
+            FontColor = Colors.White,
+            OutlineSize = BankOutlineSize,
+            OutlineColor = Colors.Black,
+        };
 
         root.Draw += () => DrawOverlay(overlay);
 
@@ -858,19 +1189,43 @@ public sealed class FarmingInventoryCounters : IMod
         return overlay;
     }
 
-    /// <summary>Same two passes as the bank: all outlines first, then all text on top of them.</summary>
+    /// <summary>The same passes as the bank (and the game's labels): shadows, then all outlines, then all text on top of them.</summary>
     private static void DrawOverlay(ButtonOverlay overlay)
     {
         var root = overlay.Root;
-        var font = overlay.Font;
-        if (font is null || !GodotObject.IsInstanceValid(root))
+        var style = overlay.Style;
+        var font = style?.Font;
+        if (style is null || font is null || !GodotObject.IsInstanceValid(root))
             return;
 
-        foreach (var command in overlay.Commands)
+        if (style.ShadowColor.A > 0f)
         {
-            root.DrawStringOutline(
-                font, command.Position, command.Text, HorizontalAlignment.Left, -1f,
-                overlay.FontSize, overlay.Outline, Colors.Black);
+            if (overlay.ShadowOutline > 0)
+            {
+                foreach (var command in overlay.Commands)
+                {
+                    root.DrawStringOutline(
+                        font, command.Position + overlay.ShadowOffset, command.Text, HorizontalAlignment.Left, -1f,
+                        overlay.FontSize, overlay.ShadowOutline, style.ShadowColor);
+                }
+            }
+
+            foreach (var command in overlay.Commands)
+            {
+                root.DrawString(
+                    font, command.Position + overlay.ShadowOffset, command.Text, HorizontalAlignment.Left, -1f,
+                    overlay.FontSize, style.ShadowColor);
+            }
+        }
+
+        if (overlay.Outline > 0 && style.OutlineColor.A > 0f)
+        {
+            foreach (var command in overlay.Commands)
+            {
+                root.DrawStringOutline(
+                    font, command.Position, command.Text, HorizontalAlignment.Left, -1f,
+                    overlay.FontSize, overlay.Outline, style.OutlineColor);
+            }
         }
 
         foreach (var command in overlay.Commands)

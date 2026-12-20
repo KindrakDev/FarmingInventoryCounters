@@ -17,19 +17,19 @@ User Interface
 Quality of Life
 
 Summary:
-Displays ingredient, product, and compost quantities directly on Farming selection buttons, with customizable positions, visibility, and colors.
+Displays ingredient, product, and compost quantities directly on Farming selection buttons, with customizable positions, visibility, colors, and style.
 
 Requirements:
-Melvor Mod Loader 0.3.0 or newer (tested with 0.3.1).
+Melvor Mod Loader 0.3.0 or newer (tested with 0.3.2).
 
 Game version tested:
-Melvor Idle 2 v0.11.8-alpha
+Melvor Idle 2 v0.11.9-alpha.6
 
 Version:
-1.0.0
+1.1.0
 
 Main file:
-dist/FarmingInventoryCounters-1.0.0.zip
+dist/FarmingInventoryCounters-1.1.0.zip
 
 Source code:
 https://github.com/KindrakDev/FarmingInventoryCounters
@@ -58,7 +58,10 @@ This section uses Nexus-compatible BBCode rather than Markdown.
 [*][b]Compost:[/b] Displays how many of each compost type you own in the compost selection list.
 [*][b]Customization:[/b]
 [list][*]Toggle each display independently and choose which corner of its button the amounts appear in.
-[*]Show or hide required ingredient amounts and customize the colors used to distinguish sufficient and insufficient amounts.
+[*]Show or hide required ingredient amounts and customize the colors used to distinguish sufficient and insufficient amounts (for the mod text style; the game style uses the game's own colors).
+[*]Choose the look of the amounts: the mod's own style, or the style of the game's own label on the buttons (with the game's own colors).
+[*]Choose how large amounts are written: the actual value, or capped at 99+, 999+ (like the game's label) or 9999+.
+[*]For actual values, choose where the K / M / B indicators start (e.g. only from 10,000) and how many decimals they show.
 [*]Numbers follow the game's formatting and automatically shrink to fit when needed.
 [*]Access all settings through a dedicated options window ([b]F6[/b] by default), available from the Mods menu and designed to match the game's Settings interface.
 [/list]
@@ -66,8 +69,8 @@ This section uses Nexus-compatible BBCode rather than Markdown.
 [b][size=4]Requirements[/size][/b]
 
 [list]
-[*][url=https://www.nexusmods.com/melvoridle2/mods/2]Melvor Mod Loader[/url] 0.3.0 or newer (tested with 0.3.1).
-[*]Tested with [b]Melvor Idle 2 v0.11.8-alpha[/b].
+[*][url=https://www.nexusmods.com/melvoridle2/mods/2]Melvor Mod Loader[/url] 0.3.0 or newer (tested with 0.3.2).
+[*]Tested with [b]Melvor Idle 2 v0.11.9-alpha.6[/b].
 [/list]
 
 [b][size=4]Installation[/size][/b]
@@ -105,7 +108,15 @@ The mod's code and documentation were written with an AI assistant.
 3. CHANGELOG TAB
 -------------------------------------------------------------------------------
 
-Add this as the 1.0.0 changelog in the Nexus Mods Changelogs section:
+Version: 1.1.0
+Name: Game update and appearance options
+
+- Updated for Melvor Idle 2 v0.11.9-alpha.6, which added a quantity label to the recipe and compost buttons.
+- Adds an Appearance tab (the first tab) to the options window.
+- Text Style: draw the amounts in the mod's own style or in the style of the game's new label.
+- Large Number Format: show the actual value of large amounts, or cap them at 99+, 999+ or 9999+.
+- Abbreviation Start and Abbreviation Decimals: choose where the K / M / B indicators start and how many decimals they show.
+- The game's own label (first ingredient only) is hidden while the mod shows the ingredient or compost amounts.
 
 Version: 1.0.0
 Name: First release

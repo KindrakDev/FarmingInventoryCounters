@@ -1,8 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+Update for Melvor Idle 2 v0.11.9-alpha.6, which added a quantity label to the recipe and compost buttons.
+
+### Features
+- Adds an Appearance tab (the first tab) to the options window with new options:
+  - Text Style: draw the amounts in the mod's own style or in the style of the game's new label (font, size and the padding inside the button are copied from it, and it uses the game's own green and orange-red, also for the compost amount; the colors from the options apply to the mod style).
+  - Large Number Format: show the actual value of large amounts, or cap them at 99+, 999+ (like the game's label) or 9999+.
+  - Abbreviation Start: the smallest amount that is shortened with a K, M or B indicator (1,000 up to 1,000,000), for example to show 9,999 in full.
+  - Abbreviation Decimals: how many decimals a shortened amount shows (0 to 2).
+
+### Changes
+- The game's own label only shows the first ingredient, so it is hidden while the mod shows the ingredient or compost amounts. It is shown again when that counter is turned off.
+
 ## 1.0.0
 
-First release.
+First release for Melvor Idle 2 v0.11.8-alpha.
 
 ### Features
 - Displays the amount of each ingredient you own and the amount required by each recipe.

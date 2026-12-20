@@ -13,12 +13,18 @@ FEATURES
 - Compost: how many of each compost type you own in the compost selection
   list.
 - Each display can be turned on or off and placed in any corner of its button.
-  The colors for sufficient and insufficient ingredient amounts can be changed.
+  The colors for sufficient and insufficient ingredient amounts can be changed
+  (for the mod text style; the game style uses the game's own colors).
+- The amounts can use the mod's own style or the style of the game's own label
+  (with the game's own colors).
+- Large amounts can show their actual value or be capped at 99+, 999+ (like
+  the game's label) or 9999+. For actual values you choose where the K / M / B
+  indicators start and how many decimals they show.
 
 
 REQUIREMENTS
 ------------
-Melvor Mod Loader 0.3.0 or newer (tested with 0.3.1):
+Melvor Mod Loader 0.3.0 or newer (tested with 0.3.2):
 https://www.nexusmods.com/melvoridle2/mods/2
 
 With an older loader the mod still runs, but the options window can only be
@@ -42,14 +48,15 @@ settings.json inside its own folder.
 OPTIONS
 -------
 Open the options from the Mods menu at the top of the screen, or press F6
-(you can rebind the key in the Mods menu). There is a tab for Ingredients,
-Compost and Products. Changes apply right away and are saved automatically.
+(you can rebind the key in the Mods menu). There is an Appearance tab for the
+style and number format, and a tab each for Ingredients, Compost and Products.
+Changes apply right away and are saved automatically.
 Delete settings.json to go back to the defaults.
 
 
 HELP
 ----
-Tested with Melvor Idle 2 v0.11.8-alpha. The game is still in alpha, so
+Tested with Melvor Idle 2 v0.11.9-alpha.6. The game is still in alpha, so
 updates may cause problems until the mod is updated.
 
 If something stops working, check MelvorModLoader.log in the game folder for

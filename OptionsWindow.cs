@@ -59,8 +59,9 @@ internal sealed class OptionsWindow
     private sealed class DropdownSlot
     {
         public Control Dropdown = null!;
-        public Corner Current;
-        public Action<Corner> Set = null!;
+        public string[] Names = null!;
+        public int Current;
+        public Action<int> Set = null!;
     }
 
     private readonly SceneTree _tree;
@@ -283,7 +284,7 @@ internal sealed class OptionsWindow
             tabOffset = 1;
         }
 
-        // Our tabs and pages go where the game's were, with an "Input" / "Output" divider above each group.
+        // Our tabs and pages go where the game's were, with a divider ("General" / "Input" / "Output") above each group.
         int position = tabOffset;
         string? lastGroup = null;
         for (int i = 0; i < _pages.Count; i++)
@@ -348,7 +349,7 @@ internal sealed class OptionsWindow
     }
 
     /// <summary>
-    /// Builds our three pages as copies of one of the game's own pages, with its rows replaced by rows made
+    /// Builds our pages (one per tab) as copies of one of the game's own pages, with its rows replaced by rows made
     /// from a real game row. Returns false when the game's page has an unexpected layout.
     /// </summary>
     private bool BuildLivePages(Control live)
@@ -430,6 +431,17 @@ internal sealed class OptionsWindow
             switch (i)
             {
                 case 0:
+                    rows.AddChild(ChoiceRow(Texts.StyleTitle, Texts.StyleDescription, Texts.StyleNames,
+                        (int)_settings.Style, v => _settings.Style = (CounterStyle)v));
+                    rows.AddChild(ChoiceRow(Texts.FormatTitle, Texts.FormatDescription, Texts.FormatNames,
+                        (int)_settings.LargeNumbers, v => _settings.LargeNumbers = (LargeNumberFormat)v));
+                    rows.AddChild(ChoiceRow(Texts.AbbreviationStartTitle, Texts.AbbreviationStartDescription, Texts.AbbreviationStartNames,
+                        (int)_settings.AbbreviateFrom, v => _settings.AbbreviateFrom = (AbbreviationStart)v));
+                    rows.AddChild(ChoiceRow(Texts.DecimalsTitle, Texts.DecimalsDescription, Texts.DecimalsNames,
+                        Math.Clamp(_settings.AbbreviationDecimals, 0, 2), v => _settings.AbbreviationDecimals = v));
+                    break;
+
+                case 1:
                     rows.AddChild(SwitchRow(Texts.IngredientsShowTitle, Texts.IngredientsShowDescription,
                         _settings.ShowIngredients, on => _settings.ShowIngredients = on));
                     rows.AddChild(DropdownRow(Texts.IngredientsPositionTitle, Texts.IngredientsPositionDescription,
@@ -444,7 +456,7 @@ internal sealed class OptionsWindow
                         _settings.ShowRequiredAmount, on => _settings.ShowRequiredAmount = on));
                     break;
 
-                case 1:
+                case 2:
                     rows.AddChild(SwitchRow(Texts.CompostShowTitle, Texts.CompostShowDescription,
                         _settings.ShowCompost, on => _settings.ShowCompost = on));
                     rows.AddChild(DropdownRow(Texts.CompostPositionTitle, Texts.CompostPositionDescription,
@@ -457,6 +469,7 @@ internal sealed class OptionsWindow
                     rows.AddChild(DropdownRow(Texts.ProductsPositionTitle, Texts.ProductsPositionDescription,
                         _settings.ProductCorner, c => _settings.ProductCorner = c));
                     break;
+
             }
 
             _pages.Add(page);
@@ -491,6 +504,12 @@ internal sealed class OptionsWindow
     /// <summary>A row with a title, a description and the corner dropdown on the right, where the checkbox would be.</summary>
     private Control DropdownRow(string title, string description, Corner current, Action<Corner> set)
     {
+        return ChoiceRow(title, description, Texts.CornerNames, (int)current, i => set((Corner)i));
+    }
+
+    /// <summary>A row with a title, a description and a dropdown of the given choices on the right, where the checkbox would be.</summary>
+    private Control ChoiceRow(string title, string description, string[] names, int current, Action<int> set)
+    {
         var row = (Control)_rowTemplate!.Duplicate(0);
         row.Visible = true;
 
@@ -499,7 +518,7 @@ internal sealed class OptionsWindow
             throw new InvalidOperationException("the game's row has no control where expected");
 
         SetRowTexts(row, control, title, description);
-        PlaceInRow(row, control, CreateCornerDropdown(current, set));
+        PlaceInRow(row, control, CreateChoiceDropdown(names, current, set));
         return row;
     }
 
@@ -732,7 +751,7 @@ internal sealed class OptionsWindow
 
     // ───────────────────────────── Dropdown ─────────────────────────────
 
-    private Control CreateCornerDropdown(Corner current, Action<Corner> set)
+    private Control CreateChoiceDropdown(string[] names, int current, Action<int> set)
     {
         if (_dropdownScene is not null)
         {
@@ -745,19 +764,19 @@ internal sealed class OptionsWindow
                     if (_liveDropdown is not null && GodotObject.IsInstanceValid(_liveDropdown))
                         CopyDropdownSettings(_liveDropdown, dropdown);
 
-                    var entries = new GameDropdownEntry[Texts.CornerNames.Length];
+                    var entries = new GameDropdownEntry[names.Length];
                     for (int i = 0; i < entries.Length; i++)
-                        entries[i] = new GameDropdownEntry { Text = Texts.CornerNames[i] };
+                        entries[i] = new GameDropdownEntry { Text = names[i] };
 
                     dropdown.Items = entries;
-                    dropdown.AutoSelectIndex = (int)current;
+                    dropdown.AutoSelectIndex = Math.Clamp(current, 0, names.Length - 1);
                     dropdown.ItemSelected += (_, e) =>
                     {
-                        set((Corner)e.Index);
+                        set((int)e.Index);
                         _changed();
                     };
 
-                    _dropdowns.Add(new DropdownSlot { Dropdown = dropdown, Current = current, Set = set });
+                    _dropdowns.Add(new DropdownSlot { Dropdown = dropdown, Names = names, Current = current, Set = set });
                     return dropdown;
                 }
             }
@@ -767,7 +786,7 @@ internal sealed class OptionsWindow
             }
         }
 
-        return CreateOptionDropdown(current, set);
+        return CreateOptionDropdown(names, current, set);
     }
 
     /// <summary>
@@ -810,7 +829,7 @@ internal sealed class OptionsWindow
             _log($"copied {copied} settings of the game's dropdown; {skipped} could not be copied.");
     }
 
-    private Control CreateOptionDropdown(Corner current, Action<Corner> set)
+    private Control CreateOptionDropdown(string[] names, int current, Action<int> set)
     {
         var dropdown = new OptionButton
         {
@@ -854,12 +873,12 @@ internal sealed class OptionsWindow
             popup.AddThemeConstantOverride("v_separation", 8);
         }
 
-        foreach (var name in Texts.CornerNames)
+        foreach (var name in names)
             dropdown.AddItem(name);
-        dropdown.Select((int)current);
+        dropdown.Select(Math.Clamp(current, 0, names.Length - 1));
         dropdown.ItemSelected += index =>
         {
-            set((Corner)(int)index);
+            set((int)index);
             _changed();
         };
         return dropdown;
@@ -1069,7 +1088,7 @@ internal sealed class OptionsWindow
                 continue;
 
             int index = dropdown.GetIndex();
-            var replacement = CreateOptionDropdown(slot.Current, slot.Set);
+            var replacement = CreateOptionDropdown(slot.Names, slot.Current, slot.Set);
             replacement.SizeFlagsHorizontal = dropdown.SizeFlagsHorizontal;
             replacement.SizeFlagsVertical = dropdown.SizeFlagsVertical;
 
@@ -1367,15 +1386,26 @@ internal sealed class OptionsWindow
 
     // ───────────────────────────── Simple pages (fallback) ─────────────────────────────
 
-    /// <summary>Three simple pages with the same texts as the game-styled ones and a normal dropdown for the position.</summary>
+    /// <summary>Simple pages with the same texts as the game-styled ones and normal dropdowns for the choices.</summary>
     private void BuildPlainPages()
     {
+        var appearance = NewPlainPage();
+        appearance.AddChild(Heading(Texts.TabTitles[0]));
+        appearance.AddChild(PlainRow(Texts.StyleTitle, Texts.StyleDescription,
+            CreateOptionDropdown(Texts.StyleNames, (int)_settings.Style, v => _settings.Style = (CounterStyle)v)));
+        appearance.AddChild(PlainRow(Texts.FormatTitle, Texts.FormatDescription,
+            CreateOptionDropdown(Texts.FormatNames, (int)_settings.LargeNumbers, v => _settings.LargeNumbers = (LargeNumberFormat)v)));
+        appearance.AddChild(PlainRow(Texts.AbbreviationStartTitle, Texts.AbbreviationStartDescription,
+            CreateOptionDropdown(Texts.AbbreviationStartNames, (int)_settings.AbbreviateFrom, v => _settings.AbbreviateFrom = (AbbreviationStart)v)));
+        appearance.AddChild(PlainRow(Texts.DecimalsTitle, Texts.DecimalsDescription,
+            CreateOptionDropdown(Texts.DecimalsNames, Math.Clamp(_settings.AbbreviationDecimals, 0, 2), v => _settings.AbbreviationDecimals = v)));
+
         var ingredients = NewPlainPage();
-        ingredients.AddChild(Heading(Texts.TabTitles[0]));
+        ingredients.AddChild(Heading(Texts.TabTitles[1]));
         ingredients.AddChild(PlainRow(Texts.IngredientsShowTitle, Texts.IngredientsShowDescription,
             Switch("", _settings.ShowIngredients, on => _settings.ShowIngredients = on)));
         ingredients.AddChild(PlainRow(Texts.IngredientsPositionTitle, Texts.IngredientsPositionDescription,
-            CreateOptionDropdown(_settings.IngredientsCorner, c => _settings.IngredientsCorner = c)));
+            CreateCornerOptionDropdown(_settings.IngredientsCorner, c => _settings.IngredientsCorner = c)));
         ingredients.AddChild(PlainRow(Texts.ColorTitle, Texts.ColorDescription,
             Switch("", _settings.ColorByAvailability, on => _settings.ColorByAvailability = on)));
         ingredients.AddChild(PlainRow(Texts.EnoughColorTitle, Texts.EnoughColorDescription,
@@ -1386,18 +1416,23 @@ internal sealed class OptionsWindow
             Switch("", _settings.ShowRequiredAmount, on => _settings.ShowRequiredAmount = on)));
 
         var compost = NewPlainPage();
-        compost.AddChild(Heading(Texts.TabTitles[1]));
+        compost.AddChild(Heading(Texts.TabTitles[2]));
         compost.AddChild(PlainRow(Texts.CompostShowTitle, Texts.CompostShowDescription,
             Switch("", _settings.ShowCompost, on => _settings.ShowCompost = on)));
         compost.AddChild(PlainRow(Texts.CompostPositionTitle, Texts.CompostPositionDescription,
-            CreateOptionDropdown(_settings.CompostCorner, c => _settings.CompostCorner = c)));
+            CreateCornerOptionDropdown(_settings.CompostCorner, c => _settings.CompostCorner = c)));
 
         var products = NewPlainPage();
-        products.AddChild(Heading(Texts.TabTitles[2]));
+        products.AddChild(Heading(Texts.TabTitles[3]));
         products.AddChild(PlainRow(Texts.ProductsShowTitle, Texts.ProductsShowDescription,
             Switch("", _settings.ShowProduct, on => _settings.ShowProduct = on)));
         products.AddChild(PlainRow(Texts.ProductsPositionTitle, Texts.ProductsPositionDescription,
-            CreateOptionDropdown(_settings.ProductCorner, c => _settings.ProductCorner = c)));
+            CreateCornerOptionDropdown(_settings.ProductCorner, c => _settings.ProductCorner = c)));
+    }
+
+    private Control CreateCornerOptionDropdown(Corner current, Action<Corner> set)
+    {
+        return CreateOptionDropdown(Texts.CornerNames, (int)current, i => set((Corner)i));
     }
 
     private VBoxContainer NewPlainPage()
