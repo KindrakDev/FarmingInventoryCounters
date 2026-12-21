@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>FarmingInventoryCounters</AssemblyName>
     <RootNamespace>FarmingInventoryCounters</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Description>Shows how many of each ingredient, product and compost you own on the Farming recipe buttons in Melvor Idle 2.</Description>
     <DebugType>none</DebugType>
     <GenerateDependencyFile>false</GenerateDependencyFile>

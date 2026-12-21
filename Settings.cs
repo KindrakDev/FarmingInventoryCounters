@@ -1,3 +1,5 @@
+using System;
+
 namespace FarmingInventoryCounters;
 
 public enum Corner
@@ -73,4 +75,28 @@ public sealed class Settings
 
     /// <summary>With actual amounts: decimals of a shortened amount (0 to 2).</summary>
     public int AbbreviationDecimals { get; set; } = 2;
+
+    /// <summary>
+    /// Puts back the default of anything that cannot be right, like a value typed into settings.json by hand
+    /// (a corner or choice that does not exist). The rest of the file is kept.
+    /// </summary>
+    public void Normalize()
+    {
+        var defaults = new Settings();
+
+        if (!Enum.IsDefined(IngredientsCorner))
+            IngredientsCorner = defaults.IngredientsCorner;
+        if (!Enum.IsDefined(ProductCorner))
+            ProductCorner = defaults.ProductCorner;
+        if (!Enum.IsDefined(CompostCorner))
+            CompostCorner = defaults.CompostCorner;
+        if (!Enum.IsDefined(Style))
+            Style = defaults.Style;
+        if (!Enum.IsDefined(LargeNumbers))
+            LargeNumbers = defaults.LargeNumbers;
+        if (!Enum.IsDefined(AbbreviateFrom))
+            AbbreviateFrom = defaults.AbbreviateFrom;
+
+        AbbreviationDecimals = Math.Clamp(AbbreviationDecimals, 0, 2);
+    }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+### Fixes
+- A value in settings.json that does not exist (for example a corner typed in by hand) is replaced by its default when the file is read, instead of switching the counters off.
+- settings.json is saved through a temporary file, so a crash while saving can no longer leave a half-written file.
+
 ## 1.1.0
 
 Update for Melvor Idle 2 v0.11.9-alpha.6, which added a quantity label to the recipe and compost buttons.

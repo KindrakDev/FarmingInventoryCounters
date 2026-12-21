@@ -315,7 +315,10 @@ public sealed class FarmingInventoryCounters : IMod
         _saveDirty = false;
         try
         {
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(_settings, JsonOptions));
+            // Written to a temporary file first, so a crash while saving can never leave a half-written settings.json.
+            string temp = SettingsPath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(_settings, JsonOptions));
+            File.Move(temp, SettingsPath, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -1281,7 +1284,10 @@ public sealed class FarmingInventoryCounters : IMod
             {
                 var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath), JsonOptions);
                 if (loaded is not null)
+                {
+                    loaded.Normalize();
                     return loaded;
+                }
             }
         }
         catch (Exception ex)
